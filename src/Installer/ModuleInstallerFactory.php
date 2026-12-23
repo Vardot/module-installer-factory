@@ -2,6 +2,7 @@
 
 namespace Vardot\Installer;
 
+use Drupal\Core\Config\Config;
 use Drupal\Core\Config\FileStorage;
 use Drupal\Core\Config\InstallStorage;
 use Drupal\Core\Config\StorageInterface;
@@ -129,11 +130,41 @@ class ModuleInstallerFactory {
             $configFileContent = file_get_contents($configImportFile);
             $configFileData = (array) Yaml::parse($configFileContent);
             $configFactory = \Drupal::service('config.factory')->getEditable($configFile->name);
+            $configFileData = static::keepActiveConfigKeys($configFactory, $configFileData);
             $configFactory->setData($configFileData)->save(TRUE);
           }
         }
       }
     }
+  }
+
+  /**
+   * Keeps the UUID and the default config hash of the active config.
+   *
+   * A config file of a module has neither, so writing its data over the
+   * active config would drop them, and a new config entity would have no UUID.
+   *
+   * @param \Drupal\Core\Config\Config $config
+   *   The active config.
+   * @param array $data
+   *   The data read from the config file.
+   *
+   * @return array
+   *   The data, with the uuid and _core keys of the active config, or a new
+   *   UUID for a new config entity.
+   */
+  protected static function keepActiveConfigKeys(Config $config, array $data): array {
+    foreach (['uuid', '_core'] as $key) {
+      $value = $config->get($key);
+      if (!isset($data[$key]) && $value !== NULL) {
+        $data[$key] = $value;
+      }
+    }
+    // A config entity that is not in the active config yet gets a new UUID.
+    if (!isset($data['uuid']) && \Drupal::service('config.manager')->getEntityTypeIdByName($config->getName())) {
+      $data['uuid'] = \Drupal::service('uuid')->generate();
+    }
+    return $data;
   }
 
   /**
@@ -158,6 +189,7 @@ class ModuleInstallerFactory {
           $configContent = file_get_contents($configFile);
           $configData = (array) Yaml::parse($configContent);
           $configFactory = \Drupal::configFactory()->getEditable($configName);
+          $configData = static::keepActiveConfigKeys($configFactory, $configData);
           $configFactory->setData($configData)->save(TRUE);
         }
       }
